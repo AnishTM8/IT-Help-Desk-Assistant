@@ -21,7 +21,7 @@ ai_client, collection = load_clients()
 # Developer controls tucked in the collapsed sidebar
 with st.sidebar:
     st.header("Developer Settings")
-    distance_threshold = st.slider("Sensitivity (Max Distance)", 0.5, 2.0, 1.25, 0.05)
+    distance_threshold = st.slider("Sensitivity (Max Distance)", 0.5, 2.0, 1.35, 0.05)
     n_results = st.slider("Similar Tickets to Check", 1, 5, 3)
     if st.button("Clear Chat", use_container_width=True):
         st.session_state.messages = []
