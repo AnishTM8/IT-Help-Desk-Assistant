@@ -55,6 +55,23 @@ def render_tickets(tickets: list):
 def process_query(user_text: str):
     st.session_state.messages.append({"role": "user", "content": user_text})
 
+    # Catch orphaned follow-ups on the first turn (no prior context)
+    if len(st.session_state.messages) == 1:
+        follow_up_phrases = [
+            "step 1", "step 2", "step 3", "that didn't work",
+            "still didn't work", "what's next", "what next",
+            "didn't fix", "still broken", "still not working"
+        ]
+        lowered = user_text.lower()
+        if any(phrase in lowered for phrase in follow_up_phrases) and len(lowered.split()) < 15:
+            reply = (
+                "There's no earlier troubleshooting session to continue from. "
+                "Briefly describe the issue you're having (e.g., VPN disconnecting, "
+                "printer offline, or MFA login error) and I'll walk through the fix."
+            )
+            st.session_state.messages.append({"role": "assistant", "content": reply})
+            st.rerun()
+
     with st.spinner("Looking up past fixes..."):
         results = collection.query(
             query_texts=[user_text],
