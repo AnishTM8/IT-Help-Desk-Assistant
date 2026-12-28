@@ -18,36 +18,22 @@ def load_clients():
 
 ai_client, collection = load_clients()
 
-# Optional developer controls tucked away in the collapsed sidebar
+# Developer controls tucked in the collapsed sidebar
 with st.sidebar:
     st.header("Developer Settings")
     distance_threshold = st.slider("Sensitivity (Max Distance)", 0.5, 2.0, 1.45, 0.05)
     n_results = st.slider("Similar Tickets to Check", 1, 5, 3)
+    if st.button("Clear Chat", use_container_width=True):
+        st.session_state.messages = []
+        st.rerun()
 
 # Clean Header
 st.title("💬 IT Helpdesk Assistant")
-st.caption("Describe what's going wrong and get step-by-step troubleshooting based on past fixes.")
+st.caption("Describe an issue or ask a follow-up question based on past IT fixes.")
 
-# Quick-start example buttons
-st.write("**Quick examples:**")
-col1, col2, col3 = st.columns(3)
-example_clicked = None
-if col1.button("🌐 VPN disconnecting", use_container_width=True):
-    example_clicked = "VPN keeps disconnecting"
-if col2.button("🖨️ Printer not working", use_container_width=True):
-    example_clicked = "printer not working"
-if col3.button("🔑 Login / MFA issue", use_container_width=True):
-    example_clicked = "can't sign in, MFA issue"
-
-# Main input box
-default_text = example_clicked if example_clicked else ""
-ticket = st.text_input(
-    "What issue are you running into?",
-    value=default_text,
-    placeholder="Type a short description, e.g. 'My laptop won't connect to Wi-Fi'",
-)
-
-run_search = st.button("Get Help", type="primary", use_container_width=True) or bool(example_clicked)
+# Initialize chat history
+if "messages" not in st.session_state:
+    st.session_state.messages = []
 
 def confidence_label(distance: float) -> str:
     if distance < 1.0:
@@ -56,44 +42,69 @@ def confidence_label(distance: float) -> str:
         return "🟡 Partial match"
     return "🟠 Loose match"
 
-if run_search:
-    if not ticket.strip():
-        st.warning("Type a quick description of the issue first.")
-        st.stop()
+def render_tickets(tickets: list):
+    if not tickets:
+        return
+    with st.expander("View similar past tickets"):
+        for i, t in enumerate(tickets):
+            st.markdown(f"**{t['source'].replace('_', ' ').title()}** · {confidence_label(t['distance'])}")
+            st.write(t["doc"])
+            if i < len(tickets) - 1:
+                st.divider()
+
+def process_query(user_text: str):
+    st.session_state.messages.append({"role": "user", "content": user_text})
 
     with st.spinner("Looking up past fixes..."):
         results = collection.query(
-            query_texts=[ticket],
+            query_texts=[user_text],
             n_results=n_results,
             include=["documents", "metadatas", "distances"],
         )
-
         best_distance = results["distances"][0][0]
 
-        if best_distance > distance_threshold:
-            st.info(
+        # Guardrail: only block on the FIRST turn so short follow-ups still work
+        if best_distance > distance_threshold and len(st.session_state.messages) == 1:
+            reply = (
                 "I couldn't find any past IT tickets that match this closely. "
                 "Try rephrasing the issue with a few more details."
             )
-            st.stop()
+            st.session_state.messages.append({"role": "assistant", "content": reply})
+            st.rerun()
 
+        # Build ticket list & context
+        tickets = []
         context_blocks = []
         for i in range(len(results["documents"][0])):
             src = results["metadatas"][0][i]["source"]
+            dist = results["distances"][0][i]
             doc = results["documents"][0][i]
+            tickets.append({"source": src, "distance": dist, "doc": doc})
             context_blocks.append(f"--- MATCH #{i+1} ({src}) ---\n{doc}")
         context = "\n\n".join(context_blocks)
 
-        prompt = f"""You are a friendly, experienced IT Helpdesk technician.
-The user described an IT issue (it may be short or contain a typo).
-Give clear, easy-to-follow troubleshooting steps in plain English based ONLY on the similar past tickets below.
-Mention the ticket ID naturally (e.g. [ticket_123]).
-Only reply "No relevant past tickets found." if the past tickets are about a completely different topic (not IT/tech support).
+        # Include recent chat history for multi-turn awareness
+        history_text = "\n".join(
+            f"{m['role'].upper()}: {m['content']}"
+            for m in st.session_state.messages[-6:]
+        )
 
+        prompt = f"""You are a concise, matter-of-fact IT Helpdesk technician.
+Use the conversation history and past tickets below to identify the likely cause, then provide clear, step-by-step troubleshooting directions.
+
+Tone & Rules:
+- Be direct and professional. Skip greetings, filler, and cheerleading (no "Hey there!", "I'd be happy to help!", or exclamation marks).
+- Start immediately with the cause or Step 1.
+- Do NOT just summarize ticket notes—translate them into real instructions (e.g., where to click, what settings to open, what to reset).
+- If a step requires an IT admin (like a backend role sync), state "Contact IT to..." directly.
+- Mention ticket IDs briefly as citations (e.g. [ticket_159]).
+- Ask at most 1 brief follow-up question at the end only if needed.
+
+--- CONVERSATION HISTORY ---
+{history_text}
+
+--- SIMILAR PAST TICKETS ---
 {context}
-
---- NEW ISSUE ---
-{ticket}
 """
 
         models_to_try = ["gemini-3.5-flash-lite", "gemini-helium"]
@@ -109,18 +120,41 @@ Only reply "No relevant past tickets found." if the past tickets are about a com
                 continue
 
     if response:
-        with st.container(border=True):
-            st.markdown(f"### Suggested Fix  \n{confidence_label(best_distance)}")
-            st.markdown(response.text)
-
-        with st.expander("View similar past tickets"):
-            for i in range(len(results["documents"][0])):
-                src = results["metadatas"][0][i]["source"]
-                dist = results["distances"][0][i]
-                doc = results["documents"][0][i]
-                st.markdown(f"**{src.replace('_', ' ').title()}** · {confidence_label(dist)}")
-                st.write(doc)
-                if i < len(results["documents"][0]) - 1:
-                    st.divider()
+        st.session_state.messages.append({
+            "role": "assistant",
+            "content": response.text,
+            "badge": confidence_label(best_distance),
+            "tickets": tickets,
+        })
     else:
-        st.error("The assistant is busy right now—please try again in a moment.")
+        st.session_state.messages.append({
+            "role": "assistant",
+            "content": "The assistant is busy right now—please try again in a moment.",
+        })
+
+    # Rerun once so the history loop renders everything cleanly with NO duplicates
+    st.rerun()
+
+# Show quick examples only before the conversation starts
+if not st.session_state.messages:
+    st.write("**Quick examples:**")
+    col1, col2, col3 = st.columns(3)
+    if col1.button("🌐 VPN disconnecting", use_container_width=True):
+        process_query("VPN keeps disconnecting")
+    if col2.button("🖨️ Printer not working", use_container_width=True):
+        process_query("printer not working")
+    if col3.button("🔑 Login / MFA issue", use_container_width=True):
+        process_query("can't sign in, MFA issue")
+
+# Render existing chat history (single source of truth -> no duplicates)
+for msg in st.session_state.messages:
+    with st.chat_message(msg["role"]):
+        if msg.get("badge"):
+            st.caption(msg["badge"])
+        st.markdown(msg["content"])
+        if msg.get("tickets"):
+            render_tickets(msg["tickets"])
+
+# Chat input pinned to the bottom
+if prompt := st.chat_input("Describe what's going wrong or ask a follow-up..."):
+    process_query(prompt)
