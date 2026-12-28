@@ -21,7 +21,7 @@ ai_client, collection = load_clients()
 # Developer controls tucked in the collapsed sidebar
 with st.sidebar:
     st.header("Developer Settings")
-    distance_threshold = st.slider("Sensitivity (Max Distance)", 0.5, 2.0, 1.45, 0.05)
+    distance_threshold = st.slider("Sensitivity (Max Distance)", 0.5, 2.0, 1.25, 0.05)
     n_results = st.slider("Similar Tickets to Check", 1, 5, 3)
     if st.button("Clear Chat", use_container_width=True):
         st.session_state.messages = []
@@ -113,8 +113,9 @@ Tone & Rules:
 - Be direct and professional. Skip greetings, filler, and cheerleading (no "Hey there!", "I'd be happy to help!", or exclamation marks).
 - Start immediately with the cause or Step 1.
 - Do NOT just summarize ticket notes—translate them into real instructions (e.g., where to click, what settings to open, what to reset).
+- Only cite a ticket if its Summary/Description actually relates to the user's issue. If the retrieved tickets are unrelated, say so briefly and provide standard IT troubleshooting steps without citing unrelated ticket IDs.
 - If a step requires an IT admin (like a backend role sync), state "Contact IT to..." directly.
-- Mention ticket IDs briefly as citations (e.g. [ticket_159]).
+- Mention relevant ticket IDs briefly as citations (e.g. [ticket_159]).
 - Ask at most 1 brief follow-up question at the end only if needed.
 
 --- CONVERSATION HISTORY ---
