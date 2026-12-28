@@ -18,6 +18,15 @@ An AI-powered IT support assistant that searches 1,000 past helpdesk tickets usi
 
 ## Run Locally
 1. Clone the repository:
-   ```bash
    git clone [https://github.com/AnishTM8/IT-Help-Desk-Assistant.git](https://github.com/AnishTM8/IT-Help-Desk-Assistant.git)
    cd IT-Help-Desk-Assistant
+   
+2. Install dependencies:
+pip install -r requirements.txt
+
+3. Set your Gemini API key:
+Windows (CMD): set GEMINI_API_KEY=your_api_key_here
+macOS/Linux: export GEMINI_API_KEY=your_api_key_here
+
+4. Launch the app:
+streamlit run app.py
